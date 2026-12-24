@@ -2,7 +2,7 @@
 weight: 1
 title: "FPGA: Setting up the NPU on the TE0950 | Vitis platform 2026.2"
 date: 2026-12-22T15:00:00+00:00
-lastmod: 2026-12-24T11:30:00+00:00
+lastmod: 2026-12-24T12:40:00+00:00
 draft: false
 author: "Jack Bonnell"
 authorLink: "https://jackbonnell.dev"
@@ -193,11 +193,10 @@ Use your own path. The board loads `embedded_export` from that snapshot, with th
 
 I wrote the finished image to the card with balenaEtcher. On the boot partition I kept:
 
-* the boot file
-* the NPU overlay
-* the YOLOX snapshot
-* the runtime
-* a small setup script and the picture server
+* `BOOT.BIN`
+* `npu.xclbin`
+* `npu-yolox.tgz`, the YOLOX snapshot
+* `npu-vartml.tgz`, the runtime
 
 <div class="sd-flash-img">
   {{< image src="/fpga-test-pattern-generator-pipeline/flash_sd_card.png" alt="Flashing SD Card with Etcher" title="Using balenaEtcher to flash the .wic image to an SD card" >}}
@@ -207,15 +206,30 @@ Then I put the card in the board and powered on with the serial cable on J2.
 
 # Step 6: First boot
 
-I logged in and ran the setup script. It unpacked the model, the runtime, and the server into my home folder.
-
-The NPU needs more memory set aside at boot. I raised that and rebooted, then started the server:
+I logged in on J2 as `amd-edf`, with the password `petalinux`. I unpacked the snapshot and the runtime from `/boot`:
 
 ```bash
-~/npu/bin/start_sticky_server.sh
+tar -xzf /boot/npu-yolox.tgz -C ~
+tar -xzf /boot/npu-vartml.tgz -C ~
 ```
 
-It listens on port 8080. Start it once per boot, before anything else uses the NPU.
+The server is [npu-server.zip](/te0950-npu/npu-server.zip). I copied that one file to the board. On my bench the address was `192.168.8.195`.
+
+```powershell
+scp npu-server.zip amd-edf@192.168.8.195:~/
+```
+
+On the board I unpacked it and started the server:
+
+```bash
+mkdir -p ~/npu/ip_infer
+python3 -m zipfile -e ~/npu-server.zip ~/npu/ip_infer
+. ~/npu/vartml/env.sh
+cd ~/npu/ip_infer
+python3 server.py --snapshot ~/snapshot_yolox
+```
+
+It listens on port 8080. Leave that terminal open while pictures are sent.
 
 # Step 7: Sending a picture from the PC
 
@@ -248,10 +262,12 @@ On a short clip the NPU stayed around 30 ms a frame. The trip from the PC and ba
 
 # After a reboot
 
-After the board is up:
+The server is already on the board. After a reboot, start it again:
 
 ```bash
-~/npu/bin/start_sticky_server.sh
+. ~/npu/vartml/env.sh
+cd ~/npu/ip_infer
+python3 server.py --snapshot ~/snapshot_yolox
 ```
 
 Then send pictures from the PC.
